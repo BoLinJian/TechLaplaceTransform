@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S-Domain 響應視覺化: F(s) = 1/(s+a)</title>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="https://polyfill.io/v3/polyfill.min.js?features=es6"></script>
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <style>
+        body {
+            font-family: "Microsoft JhengHei", Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+            border-radius: 8px;
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+        }
+        .control-panel {
+            background-color: #e8f4f8;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+            border: 1px solid #bce0fd;
+        }
+        .slider-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            margin-top: 10px;
+        }
+        input[type=range] {
+            width: 300px;
+        }
+        .value-display {
+            font-weight: bold;
+            font-size: 1.2em;
+            color: #0056b3;
+            min-width: 60px;
+        }
+        .plots-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+        @media (min-width: 900px) {
+            .plots-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+            .full-width {
+                grid-column: 1 / -1;
+            }
+        }
+        .plot-box {
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 10px;
+            background: #fff;
+        }
+        .info-text {
+            font-size: 0.9em;
+            color: #666;
+            margin-top: 5px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>一階系統響應視覺化</h1>
+    <div style="text-align: center; margin-bottom: 20px;">
+        $$ F(s) = \frac{1}{s+a}, \quad \text{ROC: Re}(s) > -a $$
+    </div>
+
+    <div class="control-panel">
+        <label for="aSlider"><strong>調整參數 a (極點位置):</strong></label>
+        <div class="slider-container">
+            <span>慢速 (a小)</span>
+            <input type="range" id="aSlider" min="0.1" max="5.0" step="0.1" value="1.0">
+            <span>快速 (a大)</span>
+            <span id="aVal" class="value-display">a = 1.0</span>
+        </div>
+        <p class="info-text">觀察：當 a 變大時，時域衰減變快，頻域頻寬變寬。</p>
+    </div>
+
+    <div class="plots-grid">
+        <div class="plot-box full-width">
+            <div id="timeDomainPlot"></div>
+        </div>
+        
+        <div class="plot-box">
+            <div id="freqMagPlot"></div>
+        </div>
+
+        <div class="plot-box">
+            <div id="freqPhasePlot"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 初始化參數
+    const slider = document.getElementById('aSlider');
+    const display = document.getElementById('aVal');
+    
+    // 監聽滑桿變化
+    slider.addEventListener('input', function() {
+        const a = parseFloat(this.value);
+        display.innerText = `a = ${a.toFixed(1)}`;
+        updatePlots(a);
+    });
+
+    // 主繪圖函數
+    function updatePlots(a) {
+        // --- 1. 準備數據 ---
+        
+        // 時域數據 (t: 0 to 10s)
+        const t = [];
+        const ft = [];
+        const tMax = 5.0 / a; // 動態調整顯示範圍，大約顯示5個時間常數
+        const displayT = Math.max(5, tMax * 1.2); // 至少顯示5秒
+        
+        for (let i = 0; i <= 500; i++) {
+            let time = (displayT / 500) * i;
+            t.push(time);
+            ft.push(Math.exp(-a * time));
+        }
+
+        // 頻域數據 (omega: 0 to 20 rad/s)
+        const w = [];
+        const mag = [];
+        const phase = [];
+        const wMax = Math.max(10, a * 5); // 動態調整頻率顯示範圍
+
+        for (let i = 0; i <= 500; i++) {
+            let omega = (wMax / 500) * i;
+            w.push(omega);
+            // 幅度: 1 / sqrt(a^2 + w^2)
+            mag.push(1 / Math.sqrt(a*a + omega*omega));
+            // 相位: -arctan(w/a) * (180/PI)
+            phase.push(-Math.atan(omega/a) * (180/Math.PI));
+        }
+
+        // --- 2. 關鍵點計算 ---
+        const tau = 1/a;
+        const ft_tau = Math.exp(-1); // 0.368...
+        
+        const wc = a; // 截止頻率
+        const mag_wc = 1 / (a * Math.sqrt(2)); // 0.707 * DC gain
+        const phase_wc = -45;
+
+        // --- 3. 繪製時域響應 ---
+        const traceTime = {
+            x: t,
+            y: ft,
+            mode: 'lines',
+            name: 'f(t)',
+            line: {color: '#2196F3', width: 3}
+        };
+        
+        const traceTimeMarker = {
+            x: [tau],
+            y: [ft_tau],
+            mode: 'markers+text',
+            name: '時間常數 τ',
+            text: [`τ = ${tau.toFixed(2)}s`],
+            textposition: 'top right',
+            marker: {color: 'red', size: 10}
+        };
+
+        const layoutTime = {
+            title: '<b>時域響應 (Time Domain)</b><br>f(t) = e<sup>-at</sup>u(t)',
+            xaxis: {title: '時間 t (sec)', range: [0, displayT]},
+            yaxis: {title: '幅度 f(t)', range: [0, 1.1]},
+            showlegend: false,
+            annotations: [{
+                x: tau, y: ft_tau,
+                ax: 40, ay: -40,
+                text: 'τ (36.8%)',
+                arrowhead: 2,
+                arrowcolor: '#666'
+            }]
+        };
+
+        Plotly.newPlot('timeDomainPlot', [traceTime, traceTimeMarker], layoutTime, {responsive: true});
+
+        // --- 4. 繪製頻域幅度響應 ---
+        const traceMag = {
+            x: w,
+            y: mag,
+            mode: 'lines',
+            name: '|F(jω)|',
+            line: {color: '#E91E63', width: 3}
+        };
+
+        const traceMagMarker = {
+            x: [wc],
+            y: [mag_wc],
+            mode: 'markers',
+            name: '截止頻率',
+            marker: {color: 'black', size: 8}
+        };
+
+        const layoutMag = {
+            title: '<b>頻域幅度響應 (Magnitude)</b><br>|F(jω)|',
+            xaxis: {title: '角頻率 ω (rad/s)'},
+            yaxis: {title: '幅度 Gain'},
+            showlegend: false,
+            annotations: [{
+                x: wc, y: mag_wc,
+                ax: 40, ay: -40,
+                text: `ω_c = ${a.toFixed(1)} (cutoff)`,
+                arrowhead: 2
+            }]
+        };
+
+        Plotly.newPlot('freqMagPlot', [traceMag, traceMagMarker], layoutMag, {responsive: true});
+
+        // --- 5. 繪製頻域相位響應 ---
+        const tracePhase = {
+            x: w,
+            y: phase,
+            mode: 'lines',
+            name: '∠F(jω)',
+            line: {color: '#4CAF50', width: 3}
+        };
+
+        const tracePhaseMarker = {
+            x: [wc],
+            y: [phase_wc],
+            mode: 'markers',
+            marker: {color: 'black', size: 8}
+        };
+
+        const layoutPhase = {
+            title: '<b>頻域相位響應 (Phase)</b><br>∠F(jω)',
+            xaxis: {title: '角頻率 ω (rad/s)'},
+            yaxis: {title: '相位 (度)', range: [-95, 5]},
+            showlegend: false,
+            annotations: [{
+                x: wc, y: phase_wc,
+                ax: 40, ay: 40,
+                text: '-45°',
+                arrowhead: 2
+            }]
+        };
+
+        Plotly.newPlot('freqPhasePlot', [tracePhase, tracePhaseMarker], layoutPhase, {responsive: true});
+    }
+
+    // 初始執行一次
+    updatePlots(1.0);
+
+</script>
+
+</body>
+</html>
